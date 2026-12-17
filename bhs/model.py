@@ -23,7 +23,7 @@ from .core import MakeupLine, Simulator, Station, TimeStat, make_sampler
 
 
 @dataclass
-class Params:
+class Params:  # усі вхідні параметри моделі з базовими значеннями (табл. 1.1 записки)
     # --- фактори експерименту ---
     lam: float = 500.0            # інтенсивність надходження багажу, місць/год (у demo.py — 600)
     n_lines: int = 4              # кількість ліній комплектування (жолобів), кожна обслуговує свої рейси
@@ -49,7 +49,7 @@ class Params:
     handler_time: tuple = ("tri", 10.0, 15.0, 25.0)  # час завантаження у візок, трикутний: мін 10, мода 15, макс 25 с
     cart_size: int = 40                         # місткість візка; після 40 валіз візок замінюють
     cart_change: tuple = ("uni", 90.0, 150.0)   # час заміни візка, рівномірний 90–150 с
-    line_weights: tuple | None = None   # частки багажу за лініями (None — рівномірно)
+    line_weights: tuple | None = None   # частки багажу за лініями, по одній на лінію: (0.4, 0.2, 0.2, 0.2) при n_lines=4 — на лінію 1 іде 40 %; None — рівномірно
     # --- транспортні затримки, с ---
     t_to_eds: float = 60.0                      # конвеєр від стійки реєстрації до EDS
     t_to_induct: float = 30.0                   # від контролю безпеки до завантаження на сортер
@@ -62,12 +62,12 @@ class Params:
     warmup: float = 3600.0                      # період розгону (метод Велча), 1 год не входить у статистику
     drain: bool = True            # після зупинки надходжень дообслуговувати багаж
 
-    def to_dict(self) -> dict:
+    def to_dict(self) -> dict:  # параметри як словник, щоб зберегти їх у JSON разом із результатами
         return asdict(self)
 
 
 @dataclass
-class Bag:
+class Bag:  # одна валіза (заявка): лінія рейсу, через що пройшла, скільки кругів зробила
     id: int
     t_arrival: float
     line: int
@@ -80,8 +80,8 @@ class Bag:
     t_station: float = 0.0
 
 
-class BaggageSortingModel:
-    def __init__(self, p: Params, seed: int = 1, trace: bool = False) -> None:
+class BaggageSortingModel:  # модель BHS: пристрої, маршрут валізи (обробники подій) і збирання статистики
+    def __init__(self, p: Params, seed: int = 1, trace: bool = False) -> None:  # створює генератор випадкових чисел, усі пристрої й лінії та лічильники статистики
         self.p = p
         self.rng = random.Random(seed)
         self.sim = Simulator()
@@ -124,7 +124,7 @@ class BaggageSortingModel:
         self.timeline: list[tuple] | None = None
 
     # ------------------------------------------------------------------ потік
-    def _choose_line(self) -> int:
+    def _choose_line(self) -> int:  # вибирає лінію (рейс) для нової валізи: рівномірно або за line_weights
         if self._cum is None:
             return self.rng.randrange(self.p.n_lines)
         u = self.rng.random()
@@ -133,7 +133,7 @@ class BaggageSortingModel:
                 return i
         return len(self._cum) - 1
 
-    def _arrival(self) -> None:
+    def _arrival(self) -> None:  # подія «валіза надійшла зі стійки»: веде на конвеєр до EDS і планує наступне надходження
         if not self.arrivals_open:
             return
         bag = Bag(self.next_id, self.sim.t, self._choose_line())
@@ -144,7 +144,7 @@ class BaggageSortingModel:
         self.sim.schedule(self.p.t_to_eds, self.eds.arrive, bag)
         self.sim.schedule(self._arrival_gap(), self._arrival)
 
-    def _after_eds(self, bag: Bag) -> None:
+    def _after_eds(self, bag: Bag) -> None:  # після сканування EDS: з імовірністю p_alarm до оператора рівня 2, інакше на сортер
         if self.rng.random() < self.p.p_alarm:
             bag.alarm = True
             self.sim.log(f"Багаж #{bag.id}: тривога EDS → оператор рівня 2")
@@ -153,7 +153,7 @@ class BaggageSortingModel:
             self.sim.log(f"Багаж #{bag.id}: EDS пройдено")
             self._to_induct(bag)
 
-    def _after_l2(self, bag: Bag) -> None:
+    def _after_l2(self, bag: Bag) -> None:  # після оператора: з імовірністю p_l3 на ручний огляд, інакше тривогу знято і на сортер
         if self.rng.random() < self.p.p_l3:
             bag.l3 = True
             self.sim.log(f"Багаж #{bag.id}: тривогу не знято → ручний огляд рівня 3")
@@ -162,14 +162,14 @@ class BaggageSortingModel:
             self.sim.log(f"Багаж #{bag.id}: тривогу знято оператором")
             self._to_induct(bag)
 
-    def _after_l3(self, bag: Bag) -> None:
+    def _after_l3(self, bag: Bag) -> None:  # після ручного огляду: валіза йде на сортер
         self.sim.log(f"Багаж #{bag.id}: ручний огляд завершено")
         self._to_induct(bag)
 
-    def _to_induct(self, bag: Bag) -> None:
+    def _to_induct(self, bag: Bag) -> None:  # планує прибуття валізи на станцію завантаження через t_to_induct
         self.sim.schedule(self.p.t_to_induct, self.induct.arrive, bag)
 
-    def _after_induct(self, bag: Bag) -> None:
+    def _after_induct(self, bag: Bag) -> None:  # після завантаження на сортер: перевірка бирки; не зчитано (p_noread) → MES, інакше рух до жолоба
         if not bag.encoded and self.rng.random() < self.p.p_noread:
             bag.noread = True
             self.sim.log(f"Багаж #{bag.id}: бірку не зчитано → MES")
@@ -178,12 +178,12 @@ class BaggageSortingModel:
             self.sim.log(f"Багаж #{bag.id}: на сортері, прямує до лінії {bag.line + 1}")
             self.sim.schedule(self.p.t_to_chute, self._try_line, bag)
 
-    def _after_mes(self, bag: Bag) -> None:
+    def _after_mes(self, bag: Bag) -> None:  # після ручного кодування: бирка відома, валіза повертається на завантаження
         bag.encoded = True
         self.sim.log(f"Багаж #{bag.id}: закодовано вручну, повторне завантаження")
         self._to_induct(bag)
 
-    def _try_line(self, bag: Bag) -> None:
+    def _try_line(self, bag: Bag) -> None:  # спроба скинути валізу в жолоб: є місце → лінія; повний → рециркуляція; > max_recirc → ручна доставка
         if bag.recirc:
             self.recirc_stat.add(-1)
         if self.lines[bag.line].arrive(bag):
@@ -199,7 +199,7 @@ class BaggageSortingModel:
             self.sim.log(f"Багаж #{bag.id}: жолоб лінії {bag.line + 1} заповнений → рециркуляція №{bag.recirc}")
             self.sim.schedule(self.p.t_loop, self._try_line, bag)
 
-    def _delivered(self, bag: Bag) -> None:
+    def _delivered(self, bag: Bag) -> None:  # валізу завантажено у візок: вихід із системи, облік для W, W95 і ручної обробки
         t = self.sim.t
         self.wip.add(-1)
         self.total_delivered += 1
@@ -212,14 +212,14 @@ class BaggageSortingModel:
             self.records.append((bag.t_arrival, t, bag.recirc, bag.manual, bag.alarm, bag.l3, bag.noread))
 
     # ------------------------------------------------------------ керування
-    def _start_measuring(self) -> None:
+    def _start_measuring(self) -> None:  # кінець розгону: обнуляє статистику всіх пристроїв, далі йде вимірювання
         self.measuring = True
         for s in self.stations + self.lines:
             s.reset_counters()
         self.wip.reset()
         self.recirc_stat.reset()
 
-    def _sample_timeline(self, step: float) -> None:
+    def _sample_timeline(self, step: float) -> None:  # знімок кількості багажу й черг кожні step с (для графіка --plot)
         self.timeline.append((
             self.sim.t, self.wip.value, len(self.eds.queue), len(self.l2.queue), len(self.l3.queue),
             len(self.induct.queue), sum(len(l.queue) for l in self.lines), self.recirc_stat.value,
@@ -227,7 +227,7 @@ class BaggageSortingModel:
         if self.sim.t + step <= self.p.sim_time:
             self.sim.schedule(step, self._sample_timeline, step)
 
-    def run(self, timeline_step: float | None = None) -> dict:
+    def run(self, timeline_step: float | None = None) -> dict:  # прогін зміни: розгін → вимірювання → зупинка надходжень → дообслуговування → результати
         p = self.p
         self.sim.schedule(0.0, self._arrival)
         if timeline_step:
@@ -249,7 +249,7 @@ class BaggageSortingModel:
         snapshot["events"] = self.sim.events_processed
         return snapshot
 
-    def _snapshot(self) -> dict:
+    def _snapshot(self) -> dict:  # показники пристроїв за інтервал вимірювання: пропускна здатність, ρ, черги
         hours = (self.p.sim_time - self.p.warmup) / 3600.0
         lines = [l.summary() for l in self.lines]
         line_arr = sum(l["arrivals"] for l in lines)
@@ -271,7 +271,7 @@ class BaggageSortingModel:
             "cart_changes": sum(l.cart_changes for l in self.lines),
         }
 
-    def _bag_stats(self) -> dict:
+    def _bag_stats(self) -> dict:  # показники за часом обробки валіз: W, W95, частки тривог, рециркуляції, ручної обробки
         rec = self.records
         n = len(rec)
         if n == 0:
@@ -297,7 +297,7 @@ class BaggageSortingModel:
         }
 
 
-def simulate(params: Params, seed: int = 1, keep_times: bool = False, timeline_step: float | None = None) -> dict:
+def simulate(params: Params, seed: int = 1, keep_times: bool = False, timeline_step: float | None = None) -> dict:  # головна функція: створює модель, проганяє одну зміну і повертає словник результатів
     m = BaggageSortingModel(params, seed)
     res = m.run(timeline_step=timeline_step)
     if not keep_times:
