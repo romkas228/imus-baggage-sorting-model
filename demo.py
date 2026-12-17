@@ -78,21 +78,21 @@ W95_MAX = 8.0                         # 95-й процентиль часу об
 # ============================================================================
 
 
-def make_params(lam: float, n_lines: int) -> Params:
+def make_params(lam: float, n_lines: int) -> Params:  # Params із заданими λ і N: базові значення з model.py + зміни зі словника MODEL
     return Params(lam=lam, n_lines=n_lines, **MODEL)
 
 
-def pause(enabled: bool) -> None:
+def pause(enabled: bool) -> None:  # пауза між кроками до натискання Enter (лише в терміналі, щоб не зависати при перенаправленні)
     if enabled and sys.stdin.isatty():
         input("\n[Enter — далі] ")
 
 
-def fmt_time(t: float) -> str:
+def fmt_time(t: float) -> str:  # секунди модельного часу у вигляді «хв с» для журналу трасування
     m, s = divmod(t, 60)
     return f"{int(m):3d} хв {s:05.2f} с"
 
 
-def step_trace() -> None:
+def step_trace() -> None:  # крок 1: трасування перших валіз з підвищеними ймовірностями, щоб показати всі гілки маршруту
     tp = TRACE_MODEL
     print("=" * 78)
     print(f"1. ТРАСУВАННЯ ПОДІЙ (тривога {tp['p_alarm']:.0%}, ручний огляд {tp['p_l3']:.0%}, "
@@ -107,7 +107,7 @@ def step_trace() -> None:
             print(f"  t = {fmt_time(t)}   {text}")
 
 
-def step_run(lam: float, lines: int, plot: bool) -> None:
+def step_run(lam: float, lines: int, plot: bool) -> None:  # крок 2: один прогін зміни, друк W, W95, пропускної здатності, балансу і таблиці пристроїв; з --plot графік черг
     p = make_params(lam, lines)
     print("=" * 78)
     print(f"2. ОДИН ПРОГІН ЗМІНИ: λ = {lam:g} місць/год, N = {lines} ліній, "
@@ -148,13 +148,13 @@ def step_run(lam: float, lines: int, plot: bool) -> None:
         plt.show()
 
 
-def _one(args):
+def _one(args):  # один прогін для паралельного пулу процесів; повертає N і відгуки для таблиці порівняння
     lam, n, seed = args
     r = simulate(make_params(lam, n), seed=seed)
     return n, r["W"], r["W_p95"], r["Q_auto"], r["line_rho"], r["p_manual"]
 
 
-def step_compare(lam: float, reps: int) -> None:
+def step_compare(lam: float, reps: int) -> None:  # крок 3: порівняння N = 3…6 по reps прогонів (спільні випадкові числа) і перевірка трьох критеріїв
     print("=" * 78)
     print(f"3. ПОРІВНЯННЯ КІЛЬКОСТІ ЛІНІЙ: λ = {lam:g} місць/год, {reps} прогонів у точці")
     print("=" * 78)
@@ -172,7 +172,7 @@ def step_compare(lam: float, reps: int) -> None:
     print(f"\n  {len(jobs)} прогонів за {dt:.1f} с")
 
 
-def main() -> None:
+def main() -> None:  # точка входу: розбирає ключі командного рядка і виконує три кроки демонстрації
     ap = argparse.ArgumentParser(description="Демонстрація моделі сортування багажу")
     ap.add_argument("--lam", type=float, default=LAM, help="інтенсивність, місць/год")
     ap.add_argument("--lines", type=int, default=N_LINES, help="кількість ліній комплектування")
