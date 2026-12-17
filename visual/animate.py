@@ -29,6 +29,7 @@ from matplotlib.animation import FuncAnimation            # noqa: E402
 from matplotlib.patches import FancyBboxPatch, Rectangle  # noqa: E402
 from matplotlib.widgets import Button, Slider             # noqa: E402
 
+import common                                             # noqa: E402
 import demo                                               # noqa: E402
 from bhs.model import BaggageSortingModel                 # noqa: E402
 
@@ -117,8 +118,10 @@ class LineView:
 
 
 class App:
-    def __init__(self, lam: float, n_lines: int, seed: int, speed: float) -> None:
+    def __init__(self, lam: float, n_lines: int, seed: int, speed: float,
+                 overrides: dict | None = None, big_share: float | None = None) -> None:
         self.lam, self.n_lines, self.seed = lam, n_lines, seed
+        self.overrides, self.big_share = overrides or {}, big_share
         self.playing = False
         self.fig = plt.figure(figsize=(15, 9))
         self.fig.canvas.manager.set_window_title("Модель сортування багажу: анімація прогону")
@@ -130,7 +133,7 @@ class App:
     # ------------------------------------------------------------ модель
     def reset(self, *_):
         self.playing = False
-        self.p = demo.make_params(self.lam, self.n_lines)
+        self.p = common.make_params(self.lam, self.n_lines, self.overrides, self.big_share)
         self.m = BaggageSortingModel(self.p, seed=self.seed, trace=True)
         self.m.sim.schedule(0.0, self.m._arrival)
         self.finished = False
@@ -205,6 +208,7 @@ class App:
         ax.axis("off")
         self.ax_s = ax
         self.title = ax.text(0, 59.5, "", fontsize=12, weight="bold", va="top", color=INK)
+        ax.text(0, 56.3, common.describe(self.overrides, self.big_share)[:150], fontsize=8.5, va="top", color=MUTED)
 
         def arrow(x1, y1, x2, y2, label=""):
             ax.annotate("", xy=(x2, y2), xytext=(x1, y1),
@@ -262,7 +266,8 @@ class App:
         at.tick_params(labelsize=8)
         at.grid(alpha=0.3)
         at.axvspan(0, p.warmup / 3600, color="#000000", alpha=0.05)
-        at.text(p.warmup / 7200, 76, "розгін", ha="center", va="top", fontsize=8, color=MUTED)
+        at.text(p.warmup / 7200, 0.96, "розгін", ha="center", va="top", fontsize=8, color=MUTED,
+                transform=at.get_xaxis_transform())
         at.axvline(p.sim_time / 3600, color=EDGE, ls="--", lw=0.8)
         self.l_wip, = at.plot([], [], color=BUSY, lw=1.3, label="у системі")
         self.l_chute, = at.plot([], [], color=QUEUE, lw=1.1, label="у жолобах (сума)")
@@ -352,7 +357,8 @@ class App:
             f"  лінії (сер.) {r_ln:.2f}",
         ]
         if self.finished and n:
-            lines += ["", "Прогін завершено; W збігається", "з кроком 2 demo.py за цього seed."]
+            if not self.overrides and not self.big_share:
+                lines += ["", "Прогін завершено; W збігається", "з кроком 2 demo.py за цього seed."]
         self.t_info.set_text("\n".join(lines))
 
         # часовий ряд
@@ -391,9 +397,12 @@ def main() -> None:
     ap.add_argument("--lines", type=int, default=demo.N_LINES, help="кількість ліній комплектування")
     ap.add_argument("--seed", type=int, default=demo.RUN_SEED, help="зерно генератора")
     ap.add_argument("--speed", type=float, default=5.0, help="початкова швидкість, модельних хв/с")
+    ap.add_argument("--overrides", default="", help="JSON зі змінами параметрів (з settings.py)")
+    ap.add_argument("--big-share", type=float, default=None, help="частка багажу великого рейсу на лінії 1")
     a = ap.parse_args()
-    App(a.lam, a.lines, a.seed, a.speed)
+    app = App(a.lam, a.lines, a.seed, a.speed, common.parse_overrides(a.overrides), a.big_share)
     plt.show()
+    return app
 
 
 if __name__ == "__main__":

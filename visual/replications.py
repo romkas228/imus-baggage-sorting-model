@@ -28,6 +28,7 @@ from matplotlib.animation import FuncAnimation  # noqa: E402
 from matplotlib.widgets import Button, Slider   # noqa: E402
 from scipy import stats                         # noqa: E402
 
+import common                                   # noqa: E402
 import demo                                     # noqa: E402
 from bhs.model import simulate                  # noqa: E402
 from plotstyle import COLORS                    # noqa: E402
@@ -54,8 +55,10 @@ def ci95(xs: list[float]) -> float:
 
 
 class App:
-    def __init__(self, lam: float, reps: int, speed: float) -> None:
+    def __init__(self, lam: float, reps: int, speed: float,
+                 overrides: dict | None = None, big_share: float | None = None) -> None:
         self.lam, self.reps = lam, reps
+        self.overrides, self.big_share = overrides or {}, big_share
         self.ns = list(demo.COMPARE_LINES)
         self.jobs = [(k, n) for k in range(reps) for n in self.ns]   # прогін k для всіх N поспіль
         self.fig, axs = plt.subplots(1, 4, figsize=(15, 6.5))
@@ -67,6 +70,7 @@ class App:
         self._controls(speed)
         self.title = self.fig.text(0.05, 0.95, "", fontsize=12, weight="bold", color=INK)
         self.sub = self.fig.text(0.05, 0.905, "", fontsize=9.5, color=MUTED)
+        self.fig.text(0.05, 0.87, common.describe(self.overrides, self.big_share)[:200], fontsize=9, color=MUTED)
         self.table = self.fig.text(0.05, 0.10, "", family="monospace", fontsize=9.5, color=INK, va="bottom")
         self.fig.canvas.mpl_connect("key_press_event", self._key)
         self.reset()
@@ -120,7 +124,7 @@ class App:
         if self.done >= len(self.jobs):
             return
         k, n = self.jobs[self.done]
-        r = simulate(demo.make_params(self.lam, n), seed=demo.COMPARE_SEED0 + k)
+        r = simulate(common.make_params(self.lam, n, self.overrides, self.big_share), seed=demo.COMPARE_SEED0 + k)
         for key, *_ in METRICS:
             self.res[n][key].append(r[key])
         self.done += 1
@@ -197,9 +201,12 @@ def main() -> None:
     ap.add_argument("--lam", type=float, default=demo.LAM, help="інтенсивність, місць/год")
     ap.add_argument("--reps", type=int, default=demo.REPS, help="прогонів у кожній точці")
     ap.add_argument("--speed", type=float, default=4, help="початкова швидкість, прогонів/с")
+    ap.add_argument("--overrides", default="", help="JSON зі змінами параметрів (з settings.py)")
+    ap.add_argument("--big-share", type=float, default=None, help="частка багажу великого рейсу на лінії 1")
     a = ap.parse_args()
-    App(a.lam, a.reps, a.speed)
+    app = App(a.lam, a.reps, a.speed, common.parse_overrides(a.overrides), a.big_share)
     plt.show()
+    return app
 
 
 if __name__ == "__main__":
